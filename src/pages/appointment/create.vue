@@ -244,6 +244,13 @@ const selectedTime = ref('')
 // Step 4: Confirm
 const remark = ref('')
 const submitting = ref(false)
+// 下单幂等键：进页面生成一次并复用。提交超时后用户再点一次，带的是同一个键，
+// 后端只会落一单并返回首单的 id，不会因为重试多出一单。
+const requestId = ref(genRequestId())
+
+function genRequestId() {
+  return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+}
 
 // Computed
 const selectedPet = computed(() => petList.value.find((p) => p.id === selectedPetId.value))
@@ -417,14 +424,18 @@ async function submitOrder() {
       packageId: null,
       appointmentDate: selectedDate.value,
       startTime: selectedTime.value,
-      remark: remark.value
+      remark: remark.value,
+      requestId: requestId.value
     })
-    // Auto pay
-    try {
-      await payAppointment(result.id)
-      uni.showToast({ title: '预约成功', icon: 'success' })
-    } catch (payErr) {
-      uni.showToast({ title: '预约成功，请稍后支付', icon: 'none' })
+    // duplicated=true 表示这单之前已经提交成功过（用户重复点击或网络重试），
+    // 不再重复调支付，直接进详情。
+    if (!result.duplicated) {
+      try {
+        await payAppointment(result.id)
+        uni.showToast({ title: '预约成功', icon: 'success' })
+      } catch (payErr) {
+        uni.showToast({ title: '预约成功，请稍后支付', icon: 'none' })
+      }
     }
     // Navigate to detail
     setTimeout(() => {
